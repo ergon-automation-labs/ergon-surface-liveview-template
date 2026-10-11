@@ -37,6 +37,17 @@ if [[ $remote_ref == "refs/heads/main" ]]; then
   echo "✓ Proof-of-validation found and valid"
   echo ""
 
+  # Ask GitHub whether this version is already published, BEFORE spending a
+  # build on it. A change pushed without a version bump re-cuts the version that
+  # is already running: the upload below clobbers the release's tarball, and the
+  # surface's salt state skips a version whose directory is already on disk — so
+  # the deploy reports success and the old code keeps serving. That is the one
+  # failure here that looks exactly like success. HOTFIX=1 is the deliberate
+  # escape (see scripts/check_surface_version.sh).
+  SURFACE_REPO=$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
+  ./scripts/check_surface_version.sh "$(awk -F'"' '/version:/{print $2; exit}' mix.exs)" "$SURFACE_REPO" || exit 1
+  echo ""
+
   echo "📦 Building OTP release..."
   MIX_ENV=prod mix release --overwrite || {
     echo "❌ Release build failed - push aborted"

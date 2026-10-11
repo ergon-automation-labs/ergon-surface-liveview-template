@@ -1,4 +1,4 @@
-.PHONY: help setup setup-hooks init deps clean run release publish-release docker-build docker-up docker-down git-push push-and-publish deploy-surface
+.PHONY: help setup setup-hooks init deps clean run release bump-version publish-release docker-build docker-up docker-down git-push push-and-publish deploy-surface
 
 help:
 	@echo "LiveView Surface Template"
@@ -19,6 +19,7 @@ help:
 	@echo ""
 	@echo "Release & Deploy:"
 	@echo "  make release         - Build OTP release locally"
+	@echo "  make bump-version    - Bump mix.exs first (BUMP=patch|minor|major); the version IS the release signal"
 	@echo "  make publish-release - Build, tarball, and publish to GitHub"
 	@echo "  make git-push        - Push to origin main (triggers pre-push: build release, publish)"
 	@echo "  make push-and-publish - git push + explicit publish-release"
@@ -56,12 +57,32 @@ release:
 	@scripts/prune_release_artifacts.sh --build-tree --apply
 	@echo "✓ Release built in _build/prod/rel/"
 
+## Bump mix.exs. A surface has no release signal of its own, so the version IS
+## the signal: pushing a change without bumping re-cuts a version that is already
+## published, which clobbers its release and leaves the deploy with nothing to do
+## — green everywhere, old code still serving. `scripts/check_surface_version.sh`
+## runs first in both this repo's publish-release and its pre-push hook, and
+## refuses that; this is how you satisfy it.
+##
+## Never edit the version by hand for this: bump_version.sh targets the version
+## key and nothing else.
+bump-version:
+	@if [ -z "$(BUMP)" ]; then echo "Usage: make bump-version BUMP=major|minor|patch"; exit 1; fi
+	@if [ ! -f mix.exs ]; then echo "✗ Not found: mix.exs"; exit 1; fi
+	@OLD=$$(awk -F'"' '/version:/{print $$2; exit}' mix.exs); \
+	bash scripts/bump_version.sh mix.exs $(BUMP) > /dev/null; \
+	NEW=$$(awk -F'"' '/version:/{print $$2; exit}' mix.exs); \
+	echo "✓ Bumped: $$OLD → $$NEW"; \
+	echo "  Next: commit, then make push (which publishes it), then deploy."
+
 prune-releases:
 	@scripts/prune_release_artifacts.sh $(if $(APPLY),--apply,)
 	@echo ""
 	@echo "  Dry run by default. Add APPLY=1 to delete:  make prune-releases APPLY=1"
 
 publish-release: release
+	@SURFACE_REPO=$$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$$##'); \
+	./scripts/check_surface_version.sh "$$(awk -F'"' '/version:/{print $$2; exit}' mix.exs)" "$$SURFACE_REPO"
 	@echo "Publishing to GitHub..."
 	@RELEASE_NAME="surface_liveview_template"; \
 	VERSION=$$(cat _build/prod/rel/$$RELEASE_NAME/releases/start_erl.data | awk '{print $$2}'); \
