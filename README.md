@@ -9,7 +9,7 @@ A **template** for building Bot Army web surfaces with **Phoenix LiveView**: min
 - **Router** — Plug.Router with a home page and a sample LiveView route (`/dashboard`).
 - **Dashboard Live** — One example LiveView with assigns and a “Replace with your surface” message.
 - **Optional** — Add a NATS bridge (GenServer that subscribes/publishes) and broadcast to LiveViews via Phoenix.PubSub.
-- **git-hooks/pre-push** — On push to `main`: compile, build OTP release, create tarball, publish to GitHub. Jenkins then deploys from that release.
+- **git-hooks/pre-push** — On push to `main`: proves the tree is validated (tests, compile, credo) and refuses to push one that is not. It does not publish — `make push` publishes after the push. Jenkins then deploys from that release.
 - **Jenkinsfile** — Deploy from GitHub releases (download tarball, deploy to `/opt/ergon/releases/<surface_name>`, restart service). Port is baked in at setup.
 - **Own git repo** — The generated surface is `git init`’d and uses `core.hooksPath = git-hooks` so each surface is a separate repo for Jenkins and hooks run on push.
 
@@ -49,7 +49,7 @@ mix deps.get && mix compile
 
 - **Setup** asks for an HTTP port, validates it (1–65535), and checks it is **currently free**. Optionally warns if the port is in `surfaces/elixir/port_registry.txt`. The chosen port is written into `config/config.exs` and the **Jenkinsfile**.
 - **Own git repo** — The setup script runs `git init` in the new directory and sets `git config core.hooksPath git-hooks`. Surfaces are separate repos so Jenkins can clone and build each one; githooks run in that repo.
-- **Pre-push hook** — Pushing to `main` runs `git-hooks/pre-push`: compile, build OTP release, create tarball, publish to GitHub with `gh release create`. Jenkins then downloads that release and deploys (same pattern as other bots).
+- **Pre-push hook** — Pushing to `main` runs `git-hooks/pre-push`, which validates only: a pre-push hook cannot tag the commit it is pushing (`gh release create --target` refuses a sha the remote does not have yet). Publishing happens right after the push, in `make push` → `publish-after-push`; Jenkins then downloads that release and deploys (same pattern as other bots).
 - After setup, run `make setup` in the new surface to ensure deps and hooks are ready, then add a remote and push. Pushing to `main` will build and publish the release; Jenkins will deploy it.
 
 ## Customization checklist
