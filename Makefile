@@ -107,6 +107,7 @@ push: test compile
 	@echo "$$(date +%s)" > .push-validated
 	@echo "✓ Proof-of-validation created"
 	@git push origin main
+	@$(MAKE) publish-after-push
 
 git-push:
 	@SURFACE_NAME=surface_liveview_template; \
@@ -133,3 +134,22 @@ push-and-publish: git-push publish-release
 deploy-surface:
 	@INFRA_DIR=$$(cd $(CURDIR) && while [ ! -d "bots/bot_army_infra" ]; do cd ..; done; pwd)/bots/bot_army_infra; \
 	$(MAKE) -C $$INFRA_DIR deploy-surface SURFACE=surface_liveview_template
+
+.PHONY: publish-after-push
+## Publish after a successful push.
+##
+## A pre-push hook cannot tag the commit it is pushing: the remote does not have
+## that sha yet, and `gh release create --target <sha>` answers HTTP 422, while
+## omitting the target tags the parent commit. So the hook only validates and
+## the push path publishes.
+##
+## A tooling-only push leaves the version unchanged and already released. That
+## is not a failure, and re-creating the tag is not possible — say so and stop.
+publish-after-push:
+	@ver=$$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([^"]*\)".*/\1/p' mix.exs | head -n 1); \
+	if [ -z "$$ver" ]; then echo "publish-after-push: no version found in mix.exs"; exit 1; fi; \
+	if gh release view "v$$ver" >/dev/null 2>&1; then \
+		echo "✓ v$$ver already published — nothing to release (bump the version to publish code changes)"; \
+	else \
+		$(MAKE) publish-release; \
+	fi
